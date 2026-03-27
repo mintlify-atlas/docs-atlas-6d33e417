@@ -1,0 +1,120 @@
+---
+title: "Troubleshooting"
+description: "Solutions for the most common errors encountered when running or extending Matilda."
+---
+
+<AccordionGroup>
+  <Accordion title="FileNotFoundError: No se encontro recordings_clean.parquet">
+    **Cause:** The ETL pipeline has not been run yet, or the `data/processed/` directory is empty.
+
+    The error is raised by `_ensure_parquet_exists()` inside `load_recordings()` or `load_metrics()` before any analytical tool can execute.
+
+    **Fix:** Run the pipeline to generate the clean parquets:
+
+    ```bash
+    python src/data_engine.py
+    ```
+
+    A successful run prints:
+
+    ```
+    Recordings procesado: X,XXX filas -> data/processed/recordings_clean.parquet
+    Metrics procesado: X,XXX filas -> data/processed/metrics_clean.parquet
+    ```
+
+    If the command fails, check that the raw CSV files exist at `data/raw/1_Data_Recordings.csv` and `data/raw/2_Data_Metrics.csv`.
+  </Accordion>
+
+  <Accordion title="ValueError: Define GEMINI_API_KEY en tu entorno o en el archivo .env">
+    **Cause:** The `GEMINI_API_KEY` environment variable is missing, empty, or not being loaded from `.env`.
+
+    The error is raised by `configurar_gemini()` in `agent.py` before any request is sent to Gemini.
+
+    **Fix:**
+
+    1. Verify that a `.env` file exists in the project root (same directory as `app.py`).
+    2. Confirm the file contains a non-empty key:
+
+       ```bash
+       GEMINI_API_KEY=your_actual_key_here
+       ```
+
+    3. Check for leading or trailing whitespace around the key value — these are not stripped automatically and will cause the key to be treated as invalid.
+    4. If running from a terminal where `.env` is not automatically sourced, export the variable directly:
+
+       ```bash
+       export GEMINI_API_KEY=your_actual_key_here
+       python -m streamlit run app.py
+       ```
+  </Accordion>
+
+  <Accordion title="RuntimeError: Gemini no pudo responder con ninguno de los modelos configurados">
+    **Cause:** The agent tried every model in the candidate list (`GEMINI_MODEL` + `FALLBACK_MODEL_NAMES`) and all of them failed. Common reasons:
+
+    - API key quota is exhausted for the day.
+    - The model name in `GEMINI_MODEL` does not exist or has been deprecated.
+    - A transient network error prevented all attempts.
+
+    The full error message includes a pipe-separated log of each attempt and its specific error, which identifies which model failed and why.
+
+    **Fix:**
+
+    1. Verify your API key has available quota at [Google AI Studio](https://aistudio.google.com).
+    2. Check that `GEMINI_MODEL` in `.env` is a valid model identifier. The project defaults to `gemini-2.5-flash`.
+    3. Update the fallback chain in `agent.py` if you need to try additional models:
+
+       ```python
+       FALLBACK_MODEL_NAMES = ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-1.5-pro")
+       ```
+  </Accordion>
+
+  <Accordion title="App opens but no charts appear">
+    **Cause:** One of two things:
+
+    - The clean parquets do not exist or are empty, so the tool returns no records.
+    - The tool that Gemini invoked does not have a chart mapping in `build_chart_payload()` in `app.py`.
+
+    **Fix:**
+
+    1. Re-run the pipeline to ensure parquets are present and populated:
+
+       ```bash
+       python src/data_engine.py
+       ```
+
+    2. If parquets exist but charts still don't appear, check whether the tool invoked by your question has an entry in the `chart_configs` dict inside `build_chart_payload()`.
+
+       Tools without a chart mapping still produce a text answer — they just don't render a bar chart. If you want a chart for a custom tool, add a mapping following the pattern in [Adding analytical tools](/developer/adding-tools).
+  </Accordion>
+
+  <Accordion title="After regenerating parquets with the app running, data doesn't update">
+    **Cause:** `lru_cache(maxsize=1)` on `load_recordings()` and `load_metrics()` stores the `DataFrame` in memory for the lifetime of the Streamlit process. Overwriting the parquet on disk does not invalidate the in-memory copy.
+
+    `clear_caches()` is called at the end of `run_pipeline()`, but it clears the cache only in the Python process that ran the pipeline — not in the separate Streamlit server process.
+
+    **Fix:** Restart the Streamlit server:
+
+    ```bash
+    # Stop the running server with Ctrl+C, then:
+    python -m streamlit run app.py
+    ```
+
+    The next request will call `load_recordings()` with a cold cache and read the updated parquet from disk.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Verification checklist
+
+Run these commands before opening a pull request or after making structural changes to confirm the core modules import correctly and all tools are registered:
+
+```bash
+# Verify agent imports
+python -c "from src.agent import consultar_matilda, obtener_configuracion_modelo; print('OK')"
+
+# Verify tool registration
+python -c "from src.data_engine import ANALYTIC_TOOLS; print(f'{len(ANALYTIC_TOOLS)} herramientas OK')"
+```
+
+Both commands should complete without errors. If `ANALYTIC_TOOLS` prints a lower count than expected, a function was written but not added to the list at the bottom of `data_engine.py`.

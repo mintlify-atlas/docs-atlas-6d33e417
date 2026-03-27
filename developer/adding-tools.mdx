@@ -1,0 +1,168 @@
+---
+title: "Adding analytical tools"
+description: "Extend Matilda by writing a new Python function that Gemini can invoke automatically."
+---
+
+Adding a new analytical tool is the most common extension in Matilda. Each tool is a plain Python function in `data_engine.py` that Gemini discovers through automatic function calling. Follow the four steps below.
+
+<Warning>
+Docstrings are the contract with the LLM. Gemini reads your docstring — not the code — to decide when and how to invoke a function. Vague or incorrect docstrings cause the wrong tool to fire (or the right tool to fire with wrong arguments). Write them as precisely as you would write an API spec.
+</Warning>
+
+<Steps>
+  <Step title="Write the function in data_engine.py">
+    Every tool must follow this template from the project's contributor guide:
+
+    ```python
+    def mi_nueva_herramienta(parametro: int = 10) -> JsonDict:
+        """Descripción clara de qué analiza esta herramienta.
+
+        Args:
+            parametro: Descripción del parámetro con rango válido.
+
+        Returns:
+            Diccionario con los resultados. Gemini leerá este dict
+            para construir su respuesta.
+
+        Raises:
+            FileNotFoundError: Si los parquets aún no existen.
+        """
+        recordings = load_recordings()  # or load_metrics()
+
+        resultado = (
+            recordings.lazy()
+            .group_by("columna_agrupacion")
+            .agg([
+                pl.len().alias("sesiones"),
+                pl.col("mi_metrica").mean().alias("valor_promedio"),
+            ])
+            .sort("sesiones", descending=True)
+            .limit(parametro)
+            .collect()
+        )
+
+        return {
+            "metrica": "mi_nueva_herramienta",
+            "resultados": _to_records(resultado),
+        }
+    ```
+
+    **Rules for Gemini to invoke the function correctly:**
+
+    | Rule | Why it matters |
+    |------|----------------|
+    | Docstring required with clear `Args` and `Returns` sections | The Google GenAI SDK passes the docstring to Gemini as the tool description |
+    | Type hints on every parameter | The SDK uses them to build the function schema sent to Gemini |
+    | Return type must be `JsonDict` (`dict[str, Any]`) | Gemini receives the return value as structured JSON |
+    | Use `_to_records()` for list results | Rounds floats and converts Polars rows to plain dicts |
+    | Load data with `load_recordings()` or `load_metrics()` | These are `lru_cache`-backed — data is read from disk only once per process |
+
+    Here is a real example from the codebase — `obtener_paginas_top` — showing all rules applied:
+
+    ```python
+    def obtener_paginas_top(limite: int = 10) -> JsonDict:
+        """Obtiene el ranking de las paginas mas vistas y con mayor interaccion.
+
+        Args:
+            limite: Numero maximo de paginas a devolver. Debe estar entre 1 y 50.
+
+        Returns:
+            Un diccionario simple con el resumen del ranking por pagina. Cada registro
+            incluye la ruta, volumen de vistas, sesiones detectadas en recordings,
+            interacciones totales, clics totales, tiempo promedio por pagina y la
+            tasa de sesiones que alcanzaron una pagina de pricing desde esa entrada.
+
+        Raises:
+            ValueError: Si el limite solicitado esta fuera del rango permitido.
+            FileNotFoundError: Si los parquet limpios aun no existen.
+        """
+        if not 1 <= limite <= 50:
+            raise ValueError("`limite` debe estar entre 1 y 50.")
+
+        recordings = load_recordings()
+        metrics = load_metrics()
+
+        # ... query logic ...
+
+        return {
+            "metrica": "paginas_top",
+            "limite": limite,
+            "criterio_orden": ["page_views", "total_interactions", "recording_sessions"],
+            "resultados": _to_records(ranking),
+        }
+    ```
+  </Step>
+
+  <Step title="Register in ANALYTIC_TOOLS">
+    At the bottom of `data_engine.py` there is a single list that controls everything Gemini can see:
+
+    ```python
+    ANALYTIC_TOOLS: list[Callable[..., JsonDict]] = [
+        obtener_paginas_top,
+        calcular_tasas_abandono,
+        analizar_patrones_conversion,
+        obtener_flujos_frecuentes,
+        obtener_interaccion_promedio,
+        obtener_insight_frustracion,
+        obtener_insight_calidad_trafico,
+        obtener_insight_anatomia_abandono,
+        mi_nueva_herramienta,  # ← add your function here
+    ]
+    ```
+
+    Only functions present in `ANALYTIC_TOOLS` are registered with the Google GenAI SDK and exposed to Gemini. Functions that exist in `data_engine.py` but are not in this list are invisible to the LLM — it will never invoke them regardless of the question asked.
+
+    `agent.py` wraps every entry in this list with `_track_tool_call`, which logs the function name, arguments and result for each invocation so the UI can render a chart and the developer can debug behavior.
+  </Step>
+
+  <Step title="Add a chart mapping in app.py (optional)">
+    `build_chart_payload` in `app.py` checks the name of the last tool Gemini invoked and produces a `pandas.DataFrame` for `st.bar_chart`. The mapping is a plain dict keyed by tool name:
+
+    ```python
+    chart_configs: dict[str, dict[str, Any]] = {
+        "obtener_paginas_top": {
+            "key": "resultados",          # key in the tool's return dict that holds the records list
+            "cols": ["pagina", "page_views", "total_interactions"],  # columns to include
+            "index": "pagina",            # column to use as the chart's x-axis index
+            "title": "Páginas top por vistas e interacciones",
+        },
+        "calcular_tasas_abandono": {
+            "key": "paginas_criticas",
+            "cols": ["pagina", "tasa_abandono_pct"],
+            "index": "pagina",
+            "title": "Páginas con mayor tasa de abandono rápido",
+        },
+        # ... existing entries ...
+    }
+    ```
+
+    To add a chart for your new tool, append a new entry following the same pattern:
+
+    ```python
+    "mi_nueva_herramienta": {
+        "key": "resultados",
+        "cols": ["columna_agrupacion", "valor_promedio"],
+        "index": "columna_agrupacion",
+        "title": "Título descriptivo de la gráfica",
+    },
+    ```
+
+    If you skip this step, Matilda still answers the question correctly — no error is thrown — but no chart is rendered alongside the response. The chart mapping is always optional.
+  </Step>
+
+  <Step title="Verify">
+    Test the function in isolation before running the full app:
+
+    ```bash
+    python -c "from src.data_engine import mi_nueva_herramienta; print(mi_nueva_herramienta())"
+    ```
+
+    Then restart the app so the new tool is picked up by the agent:
+
+    ```bash
+    python -m streamlit run app.py
+    ```
+
+    Finally, ask a question in the chat that should activate the tool. Check the sidebar panel — it shows the active tool count — and confirm the tool name appears in the response's chart caption if you added a chart mapping.
+  </Step>
+</Steps>

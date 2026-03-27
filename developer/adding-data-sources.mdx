@@ -1,0 +1,173 @@
+---
+title: "Adding data sources"
+description: "How to integrate a new CSV file into the Matilda ETL pipeline and make it available to analytical tools."
+---
+
+When you receive a new CSV export, follow these seven steps to wire it into the pipeline so analytical tools can query it.
+
+<Note>
+`lru_cache(maxsize=1)` means each loader function reads the parquet from disk exactly once per Streamlit process. If you regenerate the parquets while the app is already running, the in-memory copy is **not** updated — you must restart the Streamlit server to pick up the new data.
+</Note>
+
+<Steps>
+  <Step title="Place the CSV file in data/raw/">
+    Copy the new file into the `data/raw/` directory. This directory is the source of truth — never modify files here directly. If the data changes, replace the file and re-run the pipeline.
+
+    ```
+    data/
+    └── raw/
+        ├── 1_Data_Recordings.csv
+        ├── 2_Data_Metrics.csv
+        └── 3_NuevoDato.csv   ← place your file here
+    ```
+  </Step>
+
+  <Step title="Define path constants in data_engine.py">
+    Add two path constants near the top of `data_engine.py`, alongside the existing path definitions:
+
+    ```python
+    # Existing constants
+    RECORDINGS_PATH   = RAW_DIR / "1_Data_Recordings.csv"
+    METRICS_PATH      = RAW_DIR / "2_Data_Metrics.csv"
+    RECORDINGS_OUTPUT = PROCESSED_DIR / "recordings_clean.parquet"
+    METRICS_OUTPUT    = PROCESSED_DIR / "metrics_clean.parquet"
+
+    # New constants
+    NUEVO_CSV_PATH = RAW_DIR / "3_NuevoDato.csv"
+    NUEVO_OUTPUT   = PROCESSED_DIR / "nuevo_dato_clean.parquet"
+    ```
+
+    Using `Path` objects (not raw strings) keeps the code portable across operating systems and makes `_ensure_parquet_exists` work automatically.
+  </Step>
+
+  <Step title="Write a clean_nuevo_dato() function">
+    Model your cleaning function after `clean_recordings` or `clean_metrics`. The pattern is: receive a raw `pl.DataFrame`, cast types, normalize values, return a clean `pl.DataFrame`.
+
+    ```python
+    def clean_nuevo_dato(df: pl.DataFrame) -> pl.DataFrame:
+        """Apply normalization to nuevo dato data."""
+        numeric_columns = {
+            "mi_columna_numerica",
+            "otra_columna_numerica",
+        }
+        url_columns = {"url"}  # include only if the CSV has URL columns
+
+        df = trim_string_columns(df)
+        df = cast_numeric_columns(df, numeric_columns)
+        df = clean_url_columns(df, url_columns)
+
+        # Add feature engineering expressions if needed:
+        # if "url" in df.columns:
+        #     df = df.with_columns(
+        #         pl.col("url").map_elements(extract_url_path, return_dtype=pl.String).alias("ruta_url")
+        #     )
+
+        return df
+    ```
+
+    Utility functions available for reuse:
+
+    | Function | Purpose |
+    |----------|---------|
+    | `trim_string_columns(df)` | Strip leading/trailing whitespace from all string columns |
+    | `cast_numeric_columns(df, cols)` | Cast a set of columns to `Float64`, handling comma-formatted numbers |
+    | `cast_boolean_columns(df, cols)` | Parse `"true"`, `"yes"`, `"1"`, `"si"` etc. to real `Boolean` |
+    | `clean_url_columns(df, cols)` | Normalize URLs, remove query params and fragments |
+    | `extract_url_path(value)` | Extract only the path segment from a URL |
+    | `extract_domain(value)` | Extract the domain from a URL |
+  </Step>
+
+  <Step title="Add to run_pipeline()">
+    Register the new source inside `run_pipeline()` by following the read → clean → export pattern:
+
+    ```python
+    def run_pipeline() -> tuple[pl.DataFrame, pl.DataFrame]:
+        """Rebuild the cleaned parquet artifacts from the raw CSV files."""
+        ensure_directories()
+
+        recordings_df = read_csv_with_standardized_columns(RECORDINGS_PATH)
+        metrics_df    = read_csv_with_standardized_columns(METRICS_PATH)
+        nuevo_df      = read_csv_with_standardized_columns(NUEVO_CSV_PATH)  # ← add
+
+        recordings_clean = clean_recordings(recordings_df)
+        metrics_clean    = clean_metrics(metrics_df)
+        nuevo_clean      = clean_nuevo_dato(nuevo_df)                        # ← add
+
+        export_parquet(recordings_clean, RECORDINGS_OUTPUT)
+        export_parquet(metrics_clean, METRICS_OUTPUT)
+        export_parquet(nuevo_clean, NUEVO_OUTPUT)                            # ← add
+
+        clear_caches()
+        return recordings_clean, metrics_clean
+    ```
+
+    Run the pipeline once after this change to generate the parquet:
+
+    ```bash
+    python src/data_engine.py
+    ```
+  </Step>
+
+  <Step title="Create a load_nuevo_dato() function with @lru_cache">
+    Add a loader that mirrors `load_recordings` and `load_metrics`:
+
+    ```python
+    @lru_cache(maxsize=1)
+    def load_nuevo_dato() -> pl.DataFrame:
+        """Load the cleaned nuevo dato parquet once and reuse it."""
+        _ensure_parquet_exists(NUEVO_OUTPUT)
+        return pl.read_parquet(NUEVO_OUTPUT)
+    ```
+
+    The `@lru_cache(maxsize=1)` decorator stores the result of the first call. Every subsequent call within the same process returns the cached `DataFrame` without touching the disk.
+  </Step>
+
+  <Step title="Update clear_caches()">
+    Add `load_nuevo_dato.cache_clear()` to the existing `clear_caches` function so the pipeline can invalidate the in-memory copy when it regenerates parquets:
+
+    ```python
+    def clear_caches() -> None:
+        """Clear cached parquet reads."""
+        load_recordings.cache_clear()
+        load_metrics.cache_clear()
+        load_nuevo_dato.cache_clear()  # ← add
+    ```
+
+    Without this, calling `run_pipeline()` would write a new parquet to disk but the next call to `load_nuevo_dato()` inside the same process would still return the old cached copy.
+  </Step>
+
+  <Step title="Use the new dataframe in analytical tools">
+    Your loader is now available to any analytical tool. Call `load_nuevo_dato()` the same way existing tools call `load_recordings()` or `load_metrics()`:
+
+    ```python
+    def mi_herramienta_con_nuevo_dato() -> JsonDict:
+        """Example tool that joins the new source with existing recordings.
+
+        Returns:
+            A dictionary with combined results from recordings and nuevo_dato.
+
+        Raises:
+            FileNotFoundError: If the clean parquets do not exist yet.
+        """
+        recordings  = load_recordings()
+        nuevo_dato  = load_nuevo_dato()
+
+        resultado = (
+            recordings.lazy()
+            .join(nuevo_dato.lazy(), on="session_id", how="left")
+            .group_by("ruta_entrada")
+            .agg([pl.len().alias("sesiones")])
+            .sort("sesiones", descending=True)
+            .limit(10)
+            .collect()
+        )
+
+        return {
+            "metrica": "mi_herramienta_con_nuevo_dato",
+            "resultados": _to_records(resultado),
+        }
+    ```
+
+    Remember to register the new tool in `ANALYTIC_TOOLS` at the bottom of `data_engine.py`. See [Adding analytical tools](/developer/adding-tools) for the full registration process.
+  </Step>
+</Steps>

@@ -1,0 +1,112 @@
+---
+title: "Traffic and pages"
+description: "The obtener_paginas_top tool ranks pages by views and interactions, combining aggregated metrics with individual session recordings."
+---
+
+## obtener\_paginas\_top
+
+```python
+def obtener_paginas_top(limite: int = 10) -> JsonDict
+```
+
+Returns a ranked list of pages by page views and total interactions. This tool joins data from two sources — aggregated page metrics and individual session recordings — to give a complete picture of which pages drive the most traffic and engagement.
+
+### Parameter
+
+<ParamField path="limite" type="int" default={10}>
+  Maximum number of pages to return. Must be between 1 and 50. Defaults to 10.
+</ParamField>
+
+### What it computes
+
+The tool performs a full outer join between:
+
+- **Metrics** (`metrics_clean.parquet`): `page_views`, `sessions_count`, `average_scroll_depth` — aggregated by `ruta_url`
+- **Recordings** (`recordings_clean.parquet`): `clics_sesion`, `interaccion_total`, `tiempo_por_pagina`, `llego_a_pricing` — grouped by `ruta_entrada`
+
+Results are sorted by `page_views DESC`, then `total_interactions DESC`, then `recording_sessions DESC`.
+
+### Return structure
+
+```json
+{
+  "metrica": "paginas_top",
+  "limite": 10,
+  "criterio_orden": ["page_views", "total_interactions", "recording_sessions"],
+  "resultados": [
+    {
+      "pagina": "/",
+      "page_views": 4821.0,
+      "metric_sessions": 3102.0,
+      "avg_scroll_depth": 62.4,
+      "recording_sessions": 2890,
+      "total_clicks": 18743.0,
+      "total_interactions": 21056.0,
+      "avg_time_per_page_seconds": 94.2,
+      "pricing_reach_rate_pct": 18.5
+    }
+  ]
+}
+```
+
+<ResponseField name="metrica" type="string">
+  Always `"paginas_top"`.
+</ResponseField>
+
+<ResponseField name="limite" type="int">
+  The limit value used for this call.
+</ResponseField>
+
+<ResponseField name="criterio_orden" type="array">
+  The sort order columns applied.
+</ResponseField>
+
+<ResponseField name="resultados" type="array">
+  Ranked list of pages.
+  <Expandable title="Result fields">
+    <ResponseField name="pagina" type="string">
+      URL path (e.g., `/`, `/pricing`, `/features`).
+    </ResponseField>
+    <ResponseField name="page_views" type="float">
+      Total page views from the metrics dataset.
+    </ResponseField>
+    <ResponseField name="metric_sessions" type="float">
+      Session count from the metrics dataset.
+    </ResponseField>
+    <ResponseField name="avg_scroll_depth" type="float">
+      Average scroll depth percentage from the metrics dataset.
+    </ResponseField>
+    <ResponseField name="recording_sessions" type="int">
+      Sessions observed in the recordings dataset for this entry page.
+    </ResponseField>
+    <ResponseField name="total_clicks" type="float">
+      Sum of `clics_sesion` for all sessions entering on this page.
+    </ResponseField>
+    <ResponseField name="total_interactions" type="float">
+      Sum of `interaccion_total` for all sessions entering on this page.
+    </ResponseField>
+    <ResponseField name="avg_time_per_page_seconds" type="float">
+      Mean `tiempo_por_pagina` in seconds.
+    </ResponseField>
+    <ResponseField name="pricing_reach_rate_pct" type="float">
+      Percentage of sessions that reached a pricing page (0–100).
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example questions
+
+Questions that typically activate this tool:
+
+- "¿Cuáles son las páginas top por vistas e interacciones?"
+- "¿Qué páginas tienen más tráfico?"
+- "¿Qué campañas deberíamos priorizar según el tráfico de páginas?"
+- "Muéstrame las 5 páginas con más vistas"
+
+### Chart output
+
+When this tool is the last invoked, Matilda renders a bar chart showing `page_views` and `total_interactions` per page, with `pagina` as the index.
+
+<Tip>
+  Pass `limite=20` or higher if you want a broader ranking — the default top-10 is designed for executive summaries.
+</Tip>

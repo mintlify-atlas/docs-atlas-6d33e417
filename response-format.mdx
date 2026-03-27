@@ -1,0 +1,102 @@
+---
+title: 'Response format'
+description: 'The two-section Copilot format every Matilda response follows, how it is parsed, and how charts are generated automatically.'
+---
+
+Every response Matilda produces follows the same two-section structure, called the **Copilot format**. The structure is not applied by post-processing — it is enforced by the system prompt that Gemini receives before every conversation.
+
+<Note>
+  The response format is defined in `SYSTEM_PROMPT` inside `agent.py`. Changing the format means changing that constant. The UI rendering code in `app.py` adapts to whatever structure `parse_copilot_output()` extracts — but if you modify the section headers, you must also update the regex in `parse_copilot_output`.
+</Note>
+
+## The two sections
+
+**📊 El Dato** — A direct, quantitative finding extracted from the tool results. No interpretation, no recommendations. Just what the numbers say.
+
+**💡 Interpretación** — A single paragraph of business consulting. Explains what the data means in context and proposes one concrete action the reader can take.
+
+## System prompt
+
+The full `SYSTEM_PROMPT` constant from `agent.py`:
+
+```python
+SYSTEM_PROMPT = """
+Eres Matilda, un motor analitico conversacional para datos de navegacion web.
+
+Tu trabajo es responder preguntas de negocio usando SIEMPRE las herramientas
+analiticas disponibles cuando la pregunta requiera datos, comparaciones,
+rankings, patrones o explicaciones cuantitativas.
+
+Reglas:
+- Usa las tools antes de concluir cuando la consulta dependa de evidencia.
+- Todas tus respuestas deben estar en Markdown estricto y usar exactamente esta estructura:
+  📊 El Dato: una explicacion clara, directa y basada en los numeros devueltos por las tools.
+  💡 Interpretación: un unico parrafo de consultoria de negocio que explique que significa el dato y proponga una accion concreta.
+- No cambies esos titulos, no agregues secciones extra y no omitas ninguna de las dos.
+- Sintetiza hallazgos de forma ejecutiva y accionable.
+- No inventes metricas ni columnas que no existan.
+- Si faltan datos o una pregunta no puede responderse con las tools, dilo con claridad.
+""".strip()
+```
+
+This prompt is passed as `systemInstruction` inside `GenerateContentConfig` with `temperature=0.2` and `topP=0.9`, keeping responses consistent and low-variance.
+
+## How the format is parsed
+
+`parse_copilot_output()` in `app.py` splits the two sections using a single compiled regex:
+
+```python
+def parse_copilot_output(content: str) -> dict[str, str]:
+    pattern = re.compile(
+        r"📊\s*(?:\*\*)?El Dato(?:\*\*)?:?\s*(?P<dato>.*?)(?:💡\s*(?:\*\*)?Interpretación(?:\*\*)?:?\s*(?P<interpretacion>.*))?$",
+        re.DOTALL,
+    )
+    match = pattern.search(content.strip())
+    if not match:
+        return {"dato": content.strip(), "interpretacion": ""}
+
+    dato = (match.group("dato") or "").strip()
+    interpretacion = (match.group("interpretacion") or "").strip()
+    return {"dato": dato, "interpretacion": interpretacion}
+```
+
+The regex handles optional bold markers (`**`) around the section titles and an optional trailing colon, making it tolerant to minor Gemini formatting variations. If no match is found, the full raw content is returned as the `dato` value and `interpretacion` is left empty — the UI renders gracefully in both cases.
+
+## How charts are generated
+
+`build_chart_payload()` in `app.py` takes the last `ToolCallRecord` from `_TOOL_CALL_LOG` and maps it to a bar chart configuration. It looks up the tool name in a static dict and, if a matching entry exists, builds a Pandas DataFrame from the tool's result.
+
+### Tool-to-chart mapping
+
+| Tool name | Result key | Columns | Index column | Chart title |
+|-----------|-----------|---------|-------------|-------------|
+| `obtener_paginas_top` | `resultados` | `pagina`, `page_views`, `total_interactions` | `pagina` | Páginas top por vistas e interacciones |
+| `calcular_tasas_abandono` | `paginas_criticas` | `pagina`, `tasa_abandono_pct` | `pagina` | Páginas con mayor tasa de abandono rápido |
+| `analizar_patrones_conversion` | `paginas_entrada_top` | `pagina_entrada`, `tasa_pricing_pct` | `pagina_entrada` | Páginas de entrada con mayor llegada a pricing |
+| `obtener_flujos_frecuentes` | `resultados` | `ruta_flujo`, `sesiones` | `ruta_flujo` | Flujos de navegación más frecuentes |
+| `obtener_interaccion_promedio` | `paginas_destacadas` | `pagina`, `interaccion_promedio`, `scroll_promedio_pct` | `pagina` | Páginas destacadas por interacción promedio |
+| `obtener_insight_frustracion` | `resultados` | `device`, `tasa_frustracion_pct` | `device` | Frustración detectada por dispositivo |
+| `obtener_insight_calidad_trafico` | `resumen_por_canal` | `canal_origen`, `engagement_promedio` | `canal_origen` | Calidad de tráfico por canal |
+| `obtener_insight_anatomia_abandono` | `abandono_por_sistema_operativo` | `sistema_operativo`, `tasa_abandono_pct` | `sistema_operativo` | Abandono rápido por sistema operativo |
+
+`render_chart()` always uses the **last** tool call in the log — if Gemini invoked multiple tools, only the final one produces a chart:
+
+```python
+def render_chart(tool_calls: list[dict[str, Any]]) -> None:
+    if not tool_calls:
+        return
+    latest = tool_calls[-1]
+    payload = build_chart_payload(latest)
+    if payload is None:
+        return
+    st.markdown(f"<p class='matilda-chart-caption'>Generado desde {latest['tool_name']}</p>",
+                unsafe_allow_html=True)
+    st.markdown(f"**{payload['title']}**")
+    st.bar_chart(payload["data"], use_container_width=True)
+```
+
+If the tool name is not in the mapping, or if the result key contains no records, or if the expected columns are absent from the result, `build_chart_payload` returns `None` and `render_chart` exits silently. No error is shown to the user.
+
+<Note>
+  Charts are optional enhancements — their absence never blocks the text response from rendering. The Copilot format is always displayed regardless of whether a matching chart configuration exists.
+</Note>

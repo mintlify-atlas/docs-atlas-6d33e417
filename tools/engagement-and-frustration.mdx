@@ -1,0 +1,249 @@
+---
+title: "Engagement and frustration"
+description: "Four tools measuring average interaction metrics, user frustration signals, traffic quality by channel, and abandonment anatomy by OS and session duration."
+---
+
+## obtener\_interaccion\_promedio
+
+```python
+def obtener_interaccion_promedio() -> JsonDict
+```
+
+Computes global averages and a per-page ranking for clicks, scroll depth, and time on page. Data comes from both recordings (click and time metrics) and the metrics dataset (scroll depth and page views), joined on the URL path.
+
+### Return structure
+
+```json
+{
+  "metrica": "interaccion_promedio",
+  "resumen_global": {
+    "clics_promedio_sesion": 8.4,
+    "tiempo_promedio_por_pagina_seg": 72.1,
+    "duracion_promedio_sesion_seg": 183.5,
+    "interaccion_promedio_total": 12.3,
+    "scroll_promedio_pct": 58.7,
+    "page_views_totales": 94210.0,
+    "metric_sessions_totales": 61304.0
+  },
+  "paginas_destacadas": [...]
+}
+```
+
+<ResponseField name="resumen_global" type="object">
+  Site-wide interaction averages combining recordings and metrics datasets.
+  <Expandable title="Fields">
+    <ResponseField name="clics_promedio_sesion" type="float">Mean clicks per session.</ResponseField>
+    <ResponseField name="tiempo_promedio_por_pagina_seg" type="float">Mean time per page in seconds.</ResponseField>
+    <ResponseField name="duracion_promedio_sesion_seg" type="float">Mean total session duration in seconds.</ResponseField>
+    <ResponseField name="interaccion_promedio_total" type="float">Mean total interaction score per session.</ResponseField>
+    <ResponseField name="scroll_promedio_pct" type="float">Mean scroll depth percentage from the metrics dataset.</ResponseField>
+    <ResponseField name="page_views_totales" type="float">Total page views across all pages.</ResponseField>
+    <ResponseField name="metric_sessions_totales" type="float">Total session count from the metrics dataset.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="paginas_destacadas" type="array">
+  Top 10 pages by `interaccion_promedio DESC`, then `page_views DESC`. Joined from recordings + metrics.
+  <Expandable title="Fields per page">
+    <ResponseField name="pagina" type="string">URL path.</ResponseField>
+    <ResponseField name="sesiones" type="int">Session count from recordings.</ResponseField>
+    <ResponseField name="clics_promedio_sesion" type="float">Mean clicks per session for this page.</ResponseField>
+    <ResponseField name="tiempo_promedio_por_pagina_seg" type="float">Mean time per page in seconds.</ResponseField>
+    <ResponseField name="interaccion_promedio" type="float">Mean total interaction score.</ResponseField>
+    <ResponseField name="page_views" type="float">Total page views from metrics.</ResponseField>
+    <ResponseField name="scroll_promedio_pct" type="float">Mean scroll depth percentage from metrics.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example questions
+
+- "¿Cuál es el engagement promedio por página?"
+- "¿Qué páginas tienen más clics e interacción?"
+- "¿Cuánto tiempo pasan los usuarios en cada página en promedio?"
+
+---
+
+## obtener\_insight\_frustracion
+
+```python
+def obtener_insight_frustracion() -> JsonDict
+```
+
+Crosses the `posible_frustracion` boolean flag with device type. Additionally joins the `RageClickCount` metric from the metrics dataset to provide a second frustration signal.
+
+### Return structure
+
+```json
+{
+  "metrica": "insight_frustracion",
+  "resultados": [
+    {
+      "device": "Mobile",
+      "sesiones": 4210,
+      "sesiones_con_frustracion": 843,
+      "tasa_frustracion_pct": 20.02,
+      "clics_promedio": 6.1,
+      "tiempo_promedio_por_pagina_seg": 48.3,
+      "rage_click_sessions_metric": 312
+    }
+  ]
+}
+```
+
+<ResponseField name="resultados" type="array">
+  Frustration metrics per device, sorted by `tasa_frustracion_pct DESC`.
+  <Expandable title="Fields per device">
+    <ResponseField name="device" type="string">Device type (e.g., `Mobile`, `Desktop`, `Tablet`).</ResponseField>
+    <ResponseField name="sesiones" type="int">Total sessions for this device.</ResponseField>
+    <ResponseField name="sesiones_con_frustracion" type="int">Sessions where `posible_frustracion=True`.</ResponseField>
+    <ResponseField name="tasa_frustracion_pct" type="float">Frustration rate (0–100).</ResponseField>
+    <ResponseField name="clics_promedio" type="float">Mean clicks per session for this device.</ResponseField>
+    <ResponseField name="tiempo_promedio_por_pagina_seg" type="float">Mean time per page in seconds.</ResponseField>
+    <ResponseField name="rage_click_sessions_metric" type="int">Sessions with a RageClickCount metric event (from the metrics dataset).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example questions
+
+- "¿Dónde vemos más frustración del usuario?"
+- "¿En qué dispositivos hay más rage clicks?"
+- "¿El móvil tiene más frustración que el desktop?"
+
+---
+
+## obtener\_insight\_calidad\_trafico
+
+```python
+def obtener_insight_calidad_trafico() -> JsonDict
+```
+
+Segments session quality by traffic channel and top referrer domains. Engagement score, abandonment rate, and pricing reach rate are computed per channel and per referrer.
+
+Referrer domains with fewer than 20 sessions are excluded from the top referrers list.
+
+### Return structure
+
+```json
+{
+  "metrica": "insight_calidad_trafico",
+  "resumen_por_canal": [
+    {
+      "canal_origen": "externo_con_referente",
+      "sesiones": 2103,
+      "engagement_promedio": 0.72,
+      "tasa_abandono_pct": 18.4,
+      "tasa_pricing_pct": 22.1,
+      "clics_promedio": 9.8
+    }
+  ],
+  "top_referentes": [
+    {
+      "dominio_referente": "google.com",
+      "sesiones": 840,
+      "engagement_promedio": 0.68,
+      "tasa_abandono_pct": 21.3,
+      "tasa_pricing_pct": 19.4
+    }
+  ]
+}
+```
+
+<ResponseField name="resumen_por_canal" type="array">
+  Per-channel engagement breakdown. Sorted by `engagement_promedio DESC`.
+  <Expandable title="Channel fields">
+    <ResponseField name="canal_origen" type="string">One of: `externo_con_referente`, `externo_sin_referente`, `interno_o_referido`, `directo_o_desconocido`.</ResponseField>
+    <ResponseField name="sesiones" type="int">Total sessions for this channel.</ResponseField>
+    <ResponseField name="engagement_promedio" type="float">Mean standardized engagement score.</ResponseField>
+    <ResponseField name="tasa_abandono_pct" type="float">Quick-abandonment rate (0–100).</ResponseField>
+    <ResponseField name="tasa_pricing_pct" type="float">Pricing reach rate (0–100).</ResponseField>
+    <ResponseField name="clics_promedio" type="float">Mean clicks per session.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="top_referentes" type="array">
+  Top 10 referring domains by engagement (minimum 20 sessions).
+</ResponseField>
+
+### Example questions
+
+- "¿Qué canales traen el tráfico de mayor calidad?"
+- "¿Cuál es la calidad del tráfico por canal de origen?"
+- "¿Qué referentes generan mejor engagement?"
+
+---
+
+## obtener\_insight\_anatomia\_abandono
+
+```python
+def obtener_insight_anatomia_abandono() -> JsonDict
+```
+
+Segments quick abandonment by operating system and by time-on-page buckets, plus a risk matrix combining both dimensions. This helps identify whether abandonment is driven by a specific OS, an extremely short session duration, or a combination of the two.
+
+### Time-on-page buckets
+
+| Bucket | Range |
+|--------|-------|
+| `0_a_5s` | Less than 5 seconds |
+| `5_a_15s` | 5–14 seconds |
+| `15_a_30s` | 15–29 seconds |
+| `30_a_60s` | 30–59 seconds |
+| `60s_o_mas` | 60 seconds or more |
+| `sin_dato` | `tiempo_por_pagina` is null |
+
+### Return structure
+
+```json
+{
+  "metrica": "insight_anatomia_abandono",
+  "abandono_por_sistema_operativo": [
+    {
+      "sistema_operativo": "iOS",
+      "sesiones": 3102,
+      "abandono_rapido": 921,
+      "tasa_abandono_pct": 29.69,
+      "tiempo_promedio_por_pagina_seg": 51.4
+    }
+  ],
+  "combinaciones_de_riesgo": [
+    {
+      "sistema_operativo": "iOS",
+      "rango_tiempo": "0_a_5s",
+      "sesiones": 641,
+      "abandono_rapido": 608,
+      "tasa_abandono_pct": 94.85,
+      "interaccion_promedio": 0.4,
+      "engagement_promedio": 0.09
+    }
+  ]
+}
+```
+
+<ResponseField name="abandono_por_sistema_operativo" type="array">
+  Per-OS abandonment metrics, sorted by `tasa_abandono_pct DESC`.
+  <Expandable title="Fields">
+    <ResponseField name="sistema_operativo" type="string">Operating system name.</ResponseField>
+    <ResponseField name="sesiones" type="int">Total sessions for this OS.</ResponseField>
+    <ResponseField name="abandono_rapido" type="int">Sessions flagged as quick abandonments.</ResponseField>
+    <ResponseField name="tasa_abandono_pct" type="float">Abandonment rate (0–100).</ResponseField>
+    <ResponseField name="tiempo_promedio_por_pagina_seg" type="float">Mean time per page in seconds.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="combinaciones_de_riesgo" type="array">
+  Top 15 OS × time-bucket combinations with the highest abandonment rates (minimum 30 sessions). Includes `interaccion_promedio` and `engagement_promedio` for deeper context.
+</ResponseField>
+
+### Example questions
+
+- "¿Cuál es la anatomía del abandono rápido?"
+- "¿En qué sistemas operativos se abandona más?"
+- "¿El abandono ocurre principalmente en sesiones muy cortas?"
+
+### Chart output
+
+When this tool is last invoked, a bar chart shows `tasa_abandono_pct` per `sistema_operativo`.
+
+<Tip>
+  Pair this tool with `obtener_insight_frustracion` to get a complete picture of which devices and OSes are causing the most user friction.
+</Tip>

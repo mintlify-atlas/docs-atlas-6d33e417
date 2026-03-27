@@ -1,0 +1,217 @@
+---
+title: "Customizing the agent"
+description: "Change Matilda's behavior, tone, output format, Gemini model, and sidebar roles."
+---
+
+## Changing the system prompt
+
+The `SYSTEM_PROMPT` constant in `agent.py` is the single source of truth for everything Matilda does: its identity, its output format, and the rules it follows when answering questions.
+
+```python
+SYSTEM_PROMPT = """
+Eres Matilda, un motor analitico conversacional para datos de navegacion web.
+
+Tu trabajo es responder preguntas de negocio usando SIEMPRE las herramientas
+analiticas disponibles cuando la pregunta requiera datos, comparaciones,
+rankings, patrones o explicaciones cuantitativas.
+
+Reglas:
+- Usa las tools antes de concluir cuando la consulta dependa de evidencia.
+- Todas tus respuestas deben estar en Markdown estricto y usar exactamente esta estructura:
+  📊 El Dato: una explicacion clara, directa y basada en los numeros devueltos por las tools.
+  💡 Interpretación: un unico parrafo de consultoria de negocio que explique que significa el dato y proponga una accion concreta.
+- No cambies esos titulos, no agregues secciones extra y no omitas ninguna de las dos.
+- Sintetiza hallazgos de forma ejecutiva y accionable.
+- No inventes metricas ni columnas que no existan.
+- Si faltan datos o una pregunta no puede responderse con las tools, dilo con claridad.
+""".strip()
+```
+
+**Common customizations:**
+
+- **Change language** — translate the entire prompt into the target language. Gemini will respond in that language.
+- **Add a new output section** — for example, a `✅ Próximo paso` section:
+
+  ```python
+  SYSTEM_PROMPT = """
+  ...
+  - Todas tus respuestas deben usar exactamente esta estructura:
+    📊 El Dato: ...
+    💡 Interpretación: ...
+    ✅ Próximo paso: una acción concreta de seguimiento en una sola línea.
+  """
+  ```
+
+<Warning>
+If you change the output format, you must also update the `parse_copilot_output()` regex in `app.py`. The function splits Gemini's response into named sections by matching the emoji headings. If the headings change, the parser falls back to rendering the raw text without the structured card layout.
+
+```python
+# app.py — parse_copilot_output()
+pattern = re.compile(
+    r"📊\s*(?:\*\*)?El Dato(?:\*\*)?:?\s*(?P<dato>.*?)(?:💡\s*(?:\*\*)?Interpretación(?:\*\*)?:?\s*(?P<interpretacion>.*))?$",
+    re.DOTALL,
+)
+```
+</Warning>
+
+---
+
+## Changing the Gemini model
+
+**Via environment variable** — set `GEMINI_MODEL` in your `.env` file:
+
+```bash
+GEMINI_MODEL=gemini-2.5-pro
+```
+
+This is the recommended approach for persistent changes. The value is read at startup by `agent.py`:
+
+```python
+DEFAULT_MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+```
+
+**Via function call** — pass `model_name` directly to `consultar_matilda()`:
+
+```python
+from src.agent import consultar_matilda
+
+response = consultar_matilda(
+    prompt_usuario="¿Qué páginas tienen mayor abandono?",
+    model_name="gemini-2.5-pro",
+)
+```
+
+This overrides the environment variable for that single call without modifying any configuration.
+
+**Fallback chain** — if the preferred model fails (quota exhausted, model not found, empty response), `agent.py` automatically retries with the next model in the fallback list:
+
+```python
+# agent.py
+FALLBACK_MODEL_NAMES = ("gemini-2.5-flash", "gemini-2.5-pro")
+```
+
+The candidate list for a given call is built by `_candidate_models()`: it prepends the preferred model to the fallback tuple and deduplicates, so the preferred model is never tried twice.
+
+To update the fallback chain, edit the tuple directly in `agent.py`:
+
+```python
+FALLBACK_MODEL_NAMES = ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-1.5-pro")
+```
+
+---
+
+## Adding a new role
+
+Roles control the quick-question buttons shown in the sidebar. They live in the `ROLE_QUICK_QUESTIONS` dict at the top of `app.py`:
+
+```python
+ROLE_QUICK_QUESTIONS: dict[str, list[str]] = {
+    "Marketing": [
+        "¿Qué canales traen el tráfico de mayor calidad y qué acción recomendarías?",
+        "¿Cuáles son las páginas top por vistas e interacciones y qué campañas deberíamos priorizar?",
+        "¿Qué patrones observas en las sesiones que llegan a pricing?",
+    ],
+    "Ventas": [
+        "¿Qué páginas llevan más usuarios hacia pricing y cómo aprovecharlo comercialmente?",
+        "¿Qué flujos de navegación aparecen con más frecuencia antes de una intención de conversión?",
+        "¿Qué segmentos muestran mejor engagement y podrían tener mayor intención de compra?",
+    ],
+    "Management": [
+        "Dame un resumen ejecutivo del abandono rápido y sus principales riesgos de negocio.",
+        "¿Dónde vemos más frustración del usuario y qué impacto estratégico podría tener?",
+        "¿Qué hallazgos accionables explicarían mejor la salud del funnel digital hoy?",
+    ],
+    "NuevoRol": [                            # ← add your role here
+        "¿Pregunta rápida 1 para este rol?",
+        "¿Pregunta rápida 2 para este rol?",
+        "¿Pregunta rápida 3 para este rol?",
+    ],
+}
+```
+
+No other file changes are needed. The sidebar selectbox and quick-question buttons are generated dynamically from this dict — adding a key is sufficient.
+
+---
+
+## consultar_matilda() — public API reference
+
+`consultar_matilda` in `agent.py` is the single entry point for all agent interactions. The Streamlit UI calls it on every user message; you can also call it directly from scripts or tests.
+
+```python
+def consultar_matilda(
+    prompt_usuario: str,
+    model_name: str | None = None,
+    devolver_contexto: bool = False,
+) -> str | dict[str, Any]:
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `prompt_usuario` | `str` | The business question in natural language. Must be non-empty — raises `ValueError` otherwise. |
+| `model_name` | `str \| None` | Optional Gemini model identifier (e.g. `"gemini-2.5-pro"`). Overrides `GEMINI_MODEL` from the environment for this call only. Falls back through `FALLBACK_MODEL_NAMES` if the preferred model fails. |
+| `devolver_contexto` | `bool` | When `False` (default), returns the answer as a plain `str`. When `True`, returns a `dict` with three keys: `answer_markdown`, `model_name`, and `tool_calls`. |
+
+**Return value when `devolver_contexto=True`:**
+
+```python
+{
+    "answer_markdown": str,        # Gemini's full response in Markdown
+    "model_name": str,             # the model that produced the response
+    "tool_calls": list[dict],      # log of every tool invoked, with arguments and results
+}
+```
+
+Each entry in `tool_calls` has the shape:
+
+```python
+{
+    "tool_name": str,      # function name, e.g. "obtener_paginas_top"
+    "arguments": dict,     # arguments Gemini passed to the function
+    "result": dict,        # the JsonDict the function returned
+}
+```
+
+**Errors raised:**
+
+| Exception | Cause |
+|-----------|-------|
+| `ValueError` | `prompt_usuario` is empty or whitespace-only |
+| `RuntimeError` | All candidate models failed (quota, invalid model name, or empty response) |
+
+---
+
+## obtener_configuracion_modelo() — model info helper
+
+`obtener_configuracion_modelo` in `agent.py` returns a lightweight summary of the currently configured model and registered tools. The Streamlit sidebar calls it on every render to display the active model and tool count.
+
+```python
+def obtener_configuracion_modelo(model_name: str | None = None) -> dict[str, Any]:
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `model_name` | `str \| None` | Optional model identifier to inspect. Defaults to `GEMINI_MODEL` from the environment, then `DEFAULT_MODEL_NAME`. |
+
+**Return value:**
+
+```python
+{
+    "model_name": str,           # the resolved preferred model
+    "fallback_models": list[str], # fallback candidates (excluding the preferred model)
+    "tools_registradas": list[str], # names of all functions in TRACKED_ANALYTIC_TOOLS
+    "tool_count": int,           # number of registered tools
+}
+```
+
+**Example:**
+
+```python
+from src.agent import obtener_configuracion_modelo
+
+config = obtener_configuracion_modelo()
+print(config["model_name"])        # e.g. "gemini-2.5-flash"
+print(config["tool_count"])        # 8
+print(config["tools_registradas"]) # ["obtener_paginas_top", "calcular_tasas_abandono", ...]
+```
+
+This function does not create a Gemini client or make any API call — it reads only from the environment and the `TRACKED_ANALYTIC_TOOLS` list.

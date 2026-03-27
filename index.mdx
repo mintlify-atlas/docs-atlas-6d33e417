@@ -1,97 +1,57 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Matilda — Data Hub"
+description: "A conversational analytics assistant powered by Google Gemini. Ask business questions in natural language and get instant data-backed insights about your web behavior."
 ---
 
-## Setting up
+Matilda is a conversational analytics assistant that lets you explore web behavior data — sessions, pages, engagement, abandonment, and conversion patterns — through natural language questions. Every answer follows the **Copilot format**: a quantitative finding backed by real data, followed by an executive interpretation and an actionable recommendation.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Set up Matilda and ask your first analytical question in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Analytics Tools" icon="chart-bar" href="/tools/overview">
+    Explore the 8 built-in analytical tools available to the AI agent
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="User Guide" icon="user" href="/user-guide/roles">
+    Learn how to use role-based quick questions and interpret results
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Developer Guide" icon="code" href="/developer/adding-tools">
+    Extend Matilda with new analytical tools and data sources
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How Matilda works
 
-Everything you need to create world-class documentation.
+Matilda connects Google Gemini to a suite of pre-built analytical tools that query your cleaned web behavior data. When you ask a question, Gemini automatically selects and invokes the right tools, then synthesizes the results into a structured response.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Prepare your data">
+    Place your raw CSV files (`1_Data_Recordings.csv` and `2_Data_Metrics.csv`) into `data/raw/`, then run the ETL pipeline to generate optimized Parquet files.
+  </Step>
+  <Step title="Configure your API key">
+    Add your Google Gemini API key to the `.env` file. Matilda supports automatic model fallback across `gemini-2.5-flash` and `gemini-2.5-pro`.
+  </Step>
+  <Step title="Launch the app">
+    Run `python -m streamlit run app.py` and open `http://localhost:8501` in your browser.
+  </Step>
+  <Step title="Ask a question">
+    Select your role (Marketing, Ventas, or Management) and ask a question — or pick one of the pre-built quick questions. Matilda returns a chart, a data summary, and an executive recommendation.
+  </Step>
+</Steps>
 
-## Need inspiration?
+## What Matilda analyzes
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+Matilda works with two data sources: individual session recordings and aggregated page metrics. From these, it can answer questions about:
+
+- **Top pages** — which pages get the most views and interactions
+- **Abandonment** — where users drop off and at what rate
+- **Conversion patterns** — which entry points and devices reach pricing pages
+- **Navigation flows** — the most frequent entry → exit sequences
+- **Engagement** — average clicks, scroll depth, and time per page
+- **Frustration signals** — rage clicks and frustration indicators by device
+- **Traffic quality** — engagement and conversion rates by traffic channel
+- **Abandonment anatomy** — drop-off patterns segmented by OS and session duration
+
+<Note>
+  Matilda requires two raw CSV files and a Google Gemini API key before it can answer questions. See the [Quick Start](/quickstart) guide to get set up.
+</Note>

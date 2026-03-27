@@ -1,0 +1,182 @@
+---
+title: "Abandonment and conversion"
+description: "Three tools for understanding where users drop off and which pages and flows lead to pricing pages."
+---
+
+## calcular\_tasas\_abandono
+
+```python
+def calcular_tasas_abandono() -> JsonDict
+```
+
+Calculates quick-abandonment rates globally and per page. A session is marked as a quick abandonment when the `abandono_rapido` boolean flag is `True` in the recordings data.
+
+Pages with fewer than 25 sessions are excluded from the per-page results to prevent noisy data from low-traffic pages distorting the ranking.
+
+### Return structure
+
+```json
+{
+  "metrica": "tasas_abandono",
+  "resumen_global": {
+    "sesiones_totales": 8420,
+    "abandono_rapido_total": 2314,
+    "tasa_abandono_global_pct": 27.48
+  },
+  "paginas_criticas": [
+    {
+      "pagina": "/blog/post-x",
+      "sesiones": 312,
+      "abandono_rapido": 198,
+      "tasa_abandono_pct": 63.46,
+      "tiempo_promedio_por_pagina_seg": 6.2,
+      "engagement_promedio": 0.18
+    }
+  ]
+}
+```
+
+<ResponseField name="resumen_global" type="object">
+  Site-wide abandonment summary.
+  <Expandable title="Fields">
+    <ResponseField name="sesiones_totales" type="int">Total sessions in the dataset.</ResponseField>
+    <ResponseField name="abandono_rapido_total" type="int">Total sessions flagged as quick abandonments.</ResponseField>
+    <ResponseField name="tasa_abandono_global_pct" type="float">Global quick-abandonment rate (0–100).</ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="paginas_criticas" type="array">
+  Top 10 pages by abandonment rate (minimum 25 sessions). Sorted by `tasa_abandono_pct DESC`.
+  <Expandable title="Fields per page">
+    <ResponseField name="pagina" type="string">URL path.</ResponseField>
+    <ResponseField name="sesiones" type="int">Total sessions for this entry page.</ResponseField>
+    <ResponseField name="abandono_rapido" type="int">Sessions flagged as quick abandonments.</ResponseField>
+    <ResponseField name="tasa_abandono_pct" type="float">Quick-abandonment rate (0–100).</ResponseField>
+    <ResponseField name="tiempo_promedio_por_pagina_seg" type="float">Mean time on page in seconds.</ResponseField>
+    <ResponseField name="engagement_promedio" type="float">Mean standardized engagement score.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example questions
+
+- "¿Cuáles son las páginas con mayor tasa de abandono?"
+- "Dame un resumen ejecutivo del abandono rápido"
+- "¿Dónde abandonan más los usuarios?"
+
+---
+
+## analizar\_patrones\_conversion
+
+```python
+def analizar_patrones_conversion() -> JsonDict
+```
+
+Analyzes sessions that reach any page with "pricing" in the URL. The `llego_a_pricing` flag is derived during the ETL pipeline and is `True` if either `direccion_url_entrada` or `direccion_url_salida` contains the string "pricing".
+
+Results are broken down by device, traffic channel, entry page, and navigation flow.
+
+### Traffic channel categories
+
+| Channel | Condition |
+|---------|-----------|
+| `externo_con_referente` | `trafico_externo=True` AND referrer is present |
+| `externo_sin_referente` | `trafico_externo=True` AND no referrer |
+| `interno_o_referido` | `trafico_externo=False` AND referrer is present |
+| `directo_o_desconocido` | `trafico_externo=False` AND no referrer |
+
+### Return structure
+
+```json
+{
+  "metrica": "patrones_conversion",
+  "resumen_global": {
+    "sesiones_totales": 8420,
+    "sesiones_con_pricing": 1263,
+    "tasa_llegada_pricing_pct": 15.0
+  },
+  "rendimiento_por_dispositivo": [...],
+  "rendimiento_por_canal": [...],
+  "paginas_entrada_top": [...],
+  "flujos_hacia_pricing": [...]
+}
+```
+
+<ResponseField name="resumen_global" type="object">
+  Site-wide pricing reach summary.
+</ResponseField>
+
+<ResponseField name="rendimiento_por_dispositivo" type="array">
+  Per-device breakdown with `sesiones`, `sesiones_con_pricing`, `tasa_pricing_pct`, `engagement_promedio`. Sorted by `tasa_pricing_pct DESC`.
+</ResponseField>
+
+<ResponseField name="rendimiento_por_canal" type="array">
+  Per-channel breakdown with the same fields as device, using `canal_origen` as the key.
+</ResponseField>
+
+<ResponseField name="paginas_entrada_top" type="array">
+  Top 10 entry pages by pricing reach rate (minimum 20 sessions). Fields: `pagina_entrada`, `sesiones`, `sesiones_con_pricing`, `tasa_pricing_pct`.
+</ResponseField>
+
+<ResponseField name="flujos_hacia_pricing" type="array">
+  Top 10 entry→exit flows among sessions that reached pricing (`llego_a_pricing=True`). Fields: `ruta_flujo`, `sesiones`.
+</ResponseField>
+
+### Example questions
+
+- "¿Qué patrones observas en las sesiones que llegan a pricing?"
+- "¿Qué dispositivos convierten mejor?"
+- "¿Qué canales llevan más usuarios a pricing?"
+
+---
+
+## obtener\_flujos\_frecuentes
+
+```python
+def obtener_flujos_frecuentes() -> JsonDict
+```
+
+Returns the 15 most-repeated entry→exit navigation sequences. The `ruta_flujo` column is constructed during ETL as `ruta_entrada -> ruta_salida`.
+
+Each flow includes quality signals: abandonment rate, pricing reach rate, and average session duration — allowing Gemini to distinguish healthy flows (long sessions, high pricing rate) from problematic ones (short sessions, high abandonment).
+
+### Return structure
+
+```json
+{
+  "metrica": "flujos_frecuentes",
+  "resultados": [
+    {
+      "ruta_flujo": "/ -> /pricing",
+      "sesiones": 842,
+      "tasa_abandono_pct": 5.2,
+      "tasa_pricing_pct": 100.0,
+      "duracion_promedio_sesion_seg": 183.4
+    }
+  ]
+}
+```
+
+<ResponseField name="resultados" type="array">
+  Top 15 navigation flows sorted by `sesiones DESC`, then `tasa_pricing_pct DESC`.
+  <Expandable title="Fields per flow">
+    <ResponseField name="ruta_flujo" type="string">Entry and exit path joined with ` -> ` (e.g., `/ -> /pricing`).</ResponseField>
+    <ResponseField name="sesiones" type="int">Number of sessions following this exact flow.</ResponseField>
+    <ResponseField name="tasa_abandono_pct" type="float">Quick-abandonment rate for this flow (0–100).</ResponseField>
+    <ResponseField name="tasa_pricing_pct" type="float">Pricing reach rate for this flow (0–100).</ResponseField>
+    <ResponseField name="duracion_promedio_sesion_seg" type="float">Mean session duration in seconds.</ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Example questions
+
+- "¿Qué flujos de navegación aparecen con más frecuencia?"
+- "¿Cuáles son los recorridos más comunes antes de una conversión?"
+- "¿Qué secuencias de páginas se repiten más?"
+
+### Chart output
+
+When this tool is last invoked, a bar chart shows `sesiones` per `ruta_flujo`.
+
+<Note>
+  Flows with `(sin entrada)` or `(sin salida)` represent sessions where the entry or exit URL was null in the raw data.
+</Note>

@@ -1,0 +1,69 @@
+---
+title: "Introduction"
+description: "Matilda is a conversational analytics assistant that lets Marketing, Ventas, and Management teams explore web behavior data through plain-language questions — no SQL required."
+---
+
+Matilda is a conversational analytics assistant built on **Streamlit** and **Google Gemini**. It connects to your web behavior data and answers business questions in natural language, returning every response in a consistent two-part format that separates facts from interpretation.
+
+## The Copilot response format
+
+Every answer Matilda gives follows the same structure:
+
+| Section | Purpose |
+|---|---|
+| 📊 **El Dato** | Quantitative finding pulled directly from your data — no invented numbers |
+| 💡 **Interpretación** | Executive recommendation explaining what the finding means and what action to take |
+
+This format ensures that every response is both evidence-based and immediately actionable.
+
+## Who Matilda is for
+
+Matilda is designed for business roles that need to explore web behavior data without writing SQL or building reports manually:
+
+<CardGroup cols={3}>
+  <Card title="Marketing" icon="megaphone">
+    Understand traffic quality by channel, identify high-exit pages, and find patterns in user engagement.
+  </Card>
+  <Card title="Ventas" icon="chart-line">
+    Analyze conversion paths, discover which devices and routes reach the pricing page, and spot drop-off points.
+  </Card>
+  <Card title="Management" icon="briefcase">
+    Get executive summaries of site health, user frustration signals, and overall behavioral trends.
+  </Card>
+</CardGroup>
+
+## Key capabilities
+
+**8 built-in analytical tools** cover the most common web analytics questions out of the box:
+
+| Tool | What it answers |
+|---|---|
+| `obtener_paginas_top` | Which pages receive the most views and interactions? |
+| `calcular_tasas_abandono` | Which pages have the highest quick-exit rates? |
+| `analizar_patrones_conversion` | Which routes and devices reach the pricing page? |
+| `obtener_flujos_frecuentes` | What are the most repeated navigation sequences? |
+| `obtener_interaccion_promedio` | What are the average clicks, scroll depth, and time per page? |
+| `obtener_insight_frustracion` | Where is user frustration highest, broken down by device? |
+| `obtener_insight_calidad_trafico` | How does traffic quality compare across acquisition channels? |
+| `obtener_insight_anatomia_abandono` | How does abandonment break down by OS and time-on-page duration? |
+
+**Role-based quick questions** surface relevant prompts automatically so users can start exploring without knowing what to ask.
+
+**Automatic chart rendering** — when a tool is invoked, Matilda renders the associated visualization alongside the text response.
+
+**Model fallback chain** — if the configured Gemini model is unavailable or returns an empty response, Matilda automatically retries with `gemini-2.5-flash` and then `gemini-2.5-pro`.
+
+## Data sources
+
+Matilda works with two CSV files that represent your web analytics export:
+
+- **`1_Data_Recordings.csv`** — individual session recordings capturing navigation paths, device type, scroll depth, clicks, and engagement signals per visit.
+- **`2_Data_Metrics.csv`** — aggregated page-level metrics including views, interactions, and exit rates.
+
+Before first use, a one-time ETL pipeline converts these CSVs into optimized Parquet files. Matilda queries the processed files for every subsequent conversation.
+
+## Ready to get started?
+
+<Card title="Quick Start" icon="rocket" href="/quickstart">
+  Set up Matilda in minutes: install dependencies, configure your API key, load your data, and ask your first question.
+</Card>

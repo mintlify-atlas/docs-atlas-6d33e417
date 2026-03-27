@@ -1,80 +1,133 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quick Start"
+description: "Get Matilda running locally in under ten minutes. You will need Python 3.10+, a Google Gemini API key, and two CSV data files."
 ---
 
-## Get started in three steps
+<Steps>
+  <Step title="Check prerequisites">
+    Confirm you have the following before continuing:
 
-Get your documentation site running locally and make your first customization.
+    - **Python 3.10 or later** — run `python --version` to check.
+    - **pip** — run `pip --version` to check.
+    - **Google Gemini API key** — obtain one from [Google AI Studio](https://aistudio.google.com/app/apikey).
+    - **Two CSV data files** — `1_Data_Recordings.csv` and `2_Data_Metrics.csv` exported from your web analytics platform.
 
-### Step 1: Set up your local environment
+    <Note>
+      Your Gemini API key is a secret credential. Keep it out of version control. You will store it in a local `.env` file that is already listed in `.gitignore`.
+    </Note>
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+  <Step title="Clone the repository and create a virtual environment">
+    Clone the Matilda repository and set up an isolated Python environment.
 
-### Step 2: Deploy your changes
+    ```bash
+    git clone https://github.com/quijotex/matilda.git
+    cd matilda
+    ```
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    Then create and activate the virtual environment:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    <Tabs>
+      <Tab title="macOS / Linux">
+        ```bash
+        python -m venv .venv
+        source .venv/bin/activate
+        ```
+      </Tab>
+      <Tab title="Windows">
+        ```bash
+        python -m venv .venv
+        .venv\Scripts\activate
+        ```
+      </Tab>
+    </Tabs>
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    Your terminal prompt should now show `(.venv)` to confirm the environment is active.
+  </Step>
 
-### Step 3: Go live
+  <Step title="Install dependencies">
+    Install all required Python packages:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    pip install -r requirements.txt
+    ```
 
-## Next steps
+    This installs Streamlit (the UI), `google-genai` (the Gemini client), Polars and pandas (data processing), and `python-dotenv` (environment variable loading).
+  </Step>
 
-Now that you have your docs running, explore these key features:
+  <Step title="Configure your environment">
+    Copy the example environment file and fill in your values:
 
-<CardGroup cols={2}>
+    ```bash
+    cp .env.example .env
+    ```
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+    Open `.env` in your editor and set your API key:
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+    ```env
+    GEMINI_API_KEY=your_api_key_here
+    GEMINI_MODEL=gemini-2.5-flash
+    ```
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+    `GEMINI_MODEL` is optional — if you leave it blank, Matilda defaults to `gemini-2.5-flash`. See [Configuration](/configuration) for the full list of supported models.
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+    <Note>
+      Never commit `.env` to version control. The file is already excluded by `.gitignore`. Share the structure with teammates using `.env.example` instead.
+    </Note>
+  </Step>
 
-</CardGroup>
+  <Step title="Place your raw data files">
+    <Warning>
+      The app cannot run without both CSV files in place. The ETL pipeline and all analytical tools depend on them.
+    </Warning>
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+    Copy your exported CSV files into the `data/raw/` directory. The filenames must match exactly:
+
+    ```
+    data/raw/1_Data_Recordings.csv
+    data/raw/2_Data_Metrics.csv
+    ```
+
+    | File | Contents |
+    |---|---|
+    | `1_Data_Recordings.csv` | Individual session recordings — navigation paths, device type, scroll depth, clicks, and engagement signals per visit |
+    | `2_Data_Metrics.csv` | Aggregated page-level metrics — views, interactions, and exit rates per page |
+  </Step>
+
+  <Step title="Run the ETL pipeline">
+    Convert the raw CSV files to optimized Parquet format. You only need to do this once (or whenever your source data changes):
+
+    ```bash
+    python src/data_engine.py
+    ```
+
+    This produces two cleaned files that Matilda queries at runtime:
+
+    ```
+    data/processed/recordings_clean.parquet
+    data/processed/metrics_clean.parquet
+    ```
+
+    <Warning>
+      Do not skip this step. If the Parquet files are missing, any analytical query will raise a `FileNotFoundError` and no response will be returned.
+    </Warning>
+  </Step>
+
+  <Step title="Launch the app">
+    Start the Streamlit server:
+
+    ```bash
+    python -m streamlit run app.py
+    ```
+
+    The app opens automatically in your browser at [http://localhost:8501](http://localhost:8501).
+  </Step>
+
+  <Step title="Ask your first question">
+    Once the app loads, select your role from the sidebar or type a question directly in the chat input. Here is an example question for the Management role to get you started:
+
+    > *¿Cuáles son las páginas con mayor tasa de abandono y qué dispositivos concentran ese problema?*
+
+    Matilda will invoke the relevant analytical tools, then respond with a 📊 **El Dato** summary of the numbers and a 💡 **Interpretación** with an executive recommendation.
+  </Step>
+</Steps>

@@ -1,0 +1,63 @@
+---
+title: "Asking questions"
+description: "Two ways to submit questions to Matilda, best practices for phrasing, and a clear description of what Matilda can and cannot answer."
+---
+
+Matilda accepts questions in two ways: via the pre-built quick questions in the sidebar, or by typing directly into the chat input.
+
+## Two ways to ask
+
+<Steps>
+  <Step title="Click a quick question">
+    Select your role in the sidebar selectbox, then click any of the quick question buttons displayed below it. The question is sent immediately — no further action is needed.
+  </Step>
+  <Step title="Type in the chat input">
+    Click the chat input at the bottom of the main panel. Type a business question in natural language and press **Enter** to submit.
+
+    The input placeholder reads:
+
+    ```text
+    Pregunta algo como: ¿qué canales traen el tráfico de mayor calidad?
+    ```
+  </Step>
+</Steps>
+
+## What happens after you ask
+
+After submitting a question, Matilda displays a spinner with the message **"Matilda está analizando los datos..."** while Gemini processes the question, selects the appropriate analytical tools, calls them, and formats the response. When the analysis is complete, the spinner disappears and the response card appears in the chat area.
+
+## Best practices for asking good questions
+
+<Tip>
+  **Be specific about the metric you want.**
+  Compare:
+  - Vague: "¿Cómo va el abandono?"
+  - Specific: "¿Cuál es la tasa de abandono en la página /pricing?"
+
+  Specific questions allow Matilda to invoke the right tool and return precise numbers.
+</Tip>
+
+<Tip>
+  **Mention device or segment if relevant.**
+  For example: "¿Cómo se compara el engagement en móvil vs desktop?"
+  This guides Matilda to segment the analysis rather than return aggregate data.
+</Tip>
+
+<Tip>
+  **Ask for recommendations.**
+  Include "y qué recomendarías" in your question to prompt Matilda to include a concrete action in the Interpretación section, not just the raw data.
+</Tip>
+
+## What Matilda cannot answer
+
+<Note>
+  Matilda's analysis is limited to the two CSV files loaded at startup. Questions that fall outside these boundaries will receive an explicit message rather than invented data.
+</Note>
+
+<Warning>
+  **Questions Matilda cannot answer:**
+
+  - Questions about data not present in the two source CSV files.
+  - Questions requiring real-time data — the dataset is static until the pipeline is re-run.
+  - Predictions or forecasts — Matilda is a descriptive analytics tool, not a predictive one.
+</Warning>

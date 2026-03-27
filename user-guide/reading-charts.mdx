@@ -1,0 +1,59 @@
+---
+title: "Reading charts and responses"
+description: "How to interpret Matilda's two-panel layout, the El Dato / Interpretación response format, and which tools generate which charts."
+---
+
+## Layout overview
+
+The Matilda interface uses a two-panel layout:
+
+- **Chat area** (left, wider) — displays the conversation history, charts, and response cards.
+- **Info panel** (right, narrower) — shows contextual help cards such as "Cómo usar Matilda" and "Formato de salida".
+
+## Response format
+
+Every Matilda response follows the same two-section structure inside a response card:
+
+<CardGroup cols={2}>
+  <Card title="📊 El Dato">
+    A direct quantitative finding drawn from the numbers returned by the analytical tools. No interpretation — only what the data says.
+  </Card>
+  <Card title="💡 Interpretación">
+    A business reading that explains what the data means, followed by one concrete recommended action.
+  </Card>
+</CardGroup>
+
+## Charts
+
+Charts appear **above the response card** in the chat area. They are generated automatically from the last analytical tool invoked during the query. Each chart is a bar chart showing the relevant metric broken down by page, device, channel, or OS depending on the tool.
+
+A caption below the chart title indicates which tool produced the data, for example:
+
+```text
+Generado desde obtener_paginas_top
+```
+
+### Tool-to-chart mappings
+
+The following table lists all eight tools that produce charts and what each chart shows:
+
+| Tool | Chart content |
+|------|---------------|
+| `obtener_paginas_top` | `page_views` and `total_interactions` per page |
+| `calcular_tasas_abandono` | `tasa_abandono_pct` per page |
+| `analizar_patrones_conversion` | `tasa_pricing_pct` per entry page |
+| `obtener_flujos_frecuentes` | `sesiones` per navigation flow |
+| `obtener_interaccion_promedio` | `interaccion_promedio` and `scroll_promedio_pct` per page |
+| `obtener_insight_frustracion` | `tasa_frustracion_pct` per device |
+| `obtener_insight_calidad_trafico` | `engagement_promedio` per channel |
+| `obtener_insight_anatomia_abandono` | `tasa_abandono_pct` per OS |
+
+If a tool is called but its result set is empty, no chart is rendered for that response.
+
+## Chat history
+
+Messages in the chat area persist for the duration of the current browser session.
+
+<Note>
+  Chat history is session-only. All messages are cleared when the Streamlit server restarts. There is no persistent storage of conversation history between sessions.
+</Note>

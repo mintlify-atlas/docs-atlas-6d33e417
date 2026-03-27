@@ -1,0 +1,80 @@
+---
+title: "Configuration"
+description: "Matilda is configured through a single .env file. This page covers every environment variable, available Gemini models, and the automatic fallback chain."
+---
+
+## Environment variables
+
+Matilda reads its configuration from a `.env` file in the project root. Copy `.env.example` to `.env` and set the values before launching the app.
+
+<ParamField path="GEMINI_API_KEY" type="string" required>
+  Your Google Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey). Matilda refuses to start if this value is missing or empty.
+</ParamField>
+
+<ParamField path="GEMINI_MODEL" type="string" default="gemini-2.5-flash">
+  The preferred Gemini model to use for all queries. If omitted or left blank, Matilda uses `gemini-2.5-flash`. See [Model selection](#model-selection) below for supported values.
+</ParamField>
+
+### .env.example
+
+The repository ships with this template. It is safe to commit because it contains no real credentials:
+
+```env .env.example
+GEMINI_API_KEY=
+GEMINI_MODEL=
+```
+
+After copying to `.env`, fill in your values:
+
+```env .env
+GEMINI_API_KEY=your_api_key_here
+GEMINI_MODEL=gemini-2.5-flash
+```
+
+## Model selection
+
+Matilda supports the following Google Gemini models:
+
+| Model | Characteristics |
+|---|---|
+| `gemini-2.5-flash` | Default. Fastest responses, lowest cost, well-suited for most analytics queries |
+| `gemini-1.5-flash` | Previous generation flash model; can be used for compatibility |
+| `gemini-2.5-pro` | Highest capability; use for complex multi-step reasoning questions |
+
+Set your preferred model in `.env`:
+
+```env
+GEMINI_MODEL=gemini-2.5-pro
+```
+
+### Automatic fallback chain
+
+If the configured model fails or returns an empty response, Matilda automatically retries with the next model in the fallback chain before raising an error:
+
+```
+Configured model → gemini-2.5-flash → gemini-2.5-pro
+```
+
+For example, if you set `GEMINI_MODEL=gemini-1.5-flash` and that model returns an empty response, Matilda retries with `gemini-2.5-flash`, then `gemini-2.5-pro`. Duplicate entries in the chain are automatically removed, so the configured model is never retried.
+
+<Tip>
+  For most teams, leaving `GEMINI_MODEL` set to `gemini-2.5-flash` (the default) gives the best balance of speed and quality. Switch to `gemini-2.5-pro` only if you need richer multi-step analysis.
+</Tip>
+
+## Security
+
+<Warning>
+  Never commit your `.env` file to version control. It contains your Gemini API key, which grants full access to your Google AI Studio quota.
+</Warning>
+
+The `.env` file is already listed in `.gitignore`. To verify:
+
+```bash
+grep '.env' .gitignore
+```
+
+Follow these practices to keep credentials safe:
+
+- Share configuration structure with teammates using `.env.example` — it contains no real values.
+- Rotate your API key immediately if it is ever accidentally exposed.
+- If your `data/raw/` CSV files contain sensitive user data, add that directory to `.gitignore` as well.

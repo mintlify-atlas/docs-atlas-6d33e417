@@ -1,0 +1,169 @@
+---
+title: 'Data Pipeline'
+description: 'How raw CSV files are transformed into clean Parquet artifacts that power all 8 analytical tools.'
+---
+
+The data pipeline converts two raw CSV files into clean, typed, columnar Parquet files. All 8 analytical tools read exclusively from those Parquet files — never from the CSVs directly.
+
+## Raw input files
+
+Both files live in `data/raw/` and are never modified.
+
+| File | Description |
+|------|-------------|
+| `1_Data_Recordings.csv` | Individual user sessions — one row per session, with entry/exit URLs, device, OS, click counts, engagement scores, and duration |
+| `2_Data_Metrics.csv` | Aggregated page-level metrics — sessions, page views, scroll depth, bot sessions, and event-level measurements per URL |
+
+```python
+RECORDINGS_PATH = RAW_DIR / "1_Data_Recordings.csv"
+METRICS_PATH    = RAW_DIR / "2_Data_Metrics.csv"
+```
+
+## ETL transformation steps
+
+`run_pipeline()` applies transformations in a fixed order. The same sequence is used for both datasets, with dataset-specific column sets passed to each step.
+
+<Steps>
+  <Step title="read_csv_with_standardized_columns">
+    Reads the CSV using Polars with `infer_schema_length=10_000`, strips BOM characters, and normalizes every column name to `snake_case` via `standardize_column_name()`. This handles mixed casing, spaces, hyphens, slashes, and camelCase inputs.
+
+    ```python
+    def read_csv_with_standardized_columns(csv_path: Path) -> pl.DataFrame:
+        df = pl.read_csv(
+            csv_path,
+            infer_schema_length=10_000,
+            try_parse_dates=False,
+            null_values=["", "null", "NULL", "None", "NaN", "nan"],
+            ignore_errors=True,
+            encoding="utf8-lossy",
+        )
+        rename_map = {column: standardize_column_name(column) for column in df.columns}
+        return df.rename(rename_map)
+    ```
+  </Step>
+
+  <Step title="trim_string_columns">
+    Strips leading and trailing whitespace from every `pl.String` column in the DataFrame. This prevents join mismatches and incorrect group-by aggregations caused by invisible whitespace.
+
+    ```python
+    def trim_string_columns(df: pl.DataFrame) -> pl.DataFrame:
+        string_columns = [column for column, dtype in df.schema.items() if dtype == pl.String]
+        return df.with_columns(pl.col(string_columns).str.strip_chars())
+    ```
+  </Step>
+
+  <Step title="cast_numeric_columns">
+    Casts a known set of columns to `Float64`. Removes comma thousand-separators before casting, so values like `"1,234.5"` parse correctly.
+
+    For recordings, the numeric columns are: `recuento_paginas`, `clics_sesion`, `duracion_sesion_segundos`, `clicks_por_pagina`, `tiempo_por_pagina`, `interaccion_total`, `standarized_engagement_score`.
+
+    For metrics: `sessions_count`, `sessions_with_metric_percentage`, `sessions_without_metric_percentage`, `pages_views`, `sub_total`, `average_scroll_depth`, `total_session_count`, `total_bot_session_count`, `distinct_user_count`, `pages_per_session_percentage`, `total_time`, `active_time`.
+  </Step>
+
+  <Step title="cast_boolean_columns">
+    Converts textual truthy/falsy values to native Polars `Boolean` using `parse_bool()`. Recognized truthy values include `"1"`, `"true"`, `"t"`, `"yes"`, `"y"`, `"si"`, `"sí"`. Recognized falsy values include `"0"`, `"false"`, `"f"`, `"no"`, `"n"`.
+
+    For recordings, the boolean columns are: `abandono_rapido`, `posible_frustracion`, `entrada_es_home`, `trafico_externo`.
+  </Step>
+
+  <Step title="clean_url_columns">
+    Normalizes URL columns by removing query parameters and fragments, lowercasing the scheme and netloc, and stripping trailing slashes from non-root paths.
+
+    For recordings: `direccion_url_entrada`, `direccion_url_salida`, `referente`. For metrics: `url`.
+
+    ```python
+    def clean_url_columns(df: pl.DataFrame, url_columns: set[str]) -> pl.DataFrame:
+        available_columns = [column for column in url_columns if column in df.columns]
+        return df.with_columns(
+            [pl.col(column).map_elements(normalize_url, return_dtype=pl.String).alias(column)
+             for column in available_columns]
+        )
+    ```
+  </Step>
+
+  <Step title="Feature engineering (recordings only)">
+    `clean_recordings()` adds four derived columns after normalization:
+
+    - **`fecha_hora`** (`Datetime`): combines `fecha` (`%m/%d/%Y`) and `hora` (`%H:%M`) into a single `Datetime` column used for temporal sorting.
+    - **`duracion_sesion_total_segundos`** (`Int64`): parses the `duracion_sesion` string (`HH:MM:SS` or `MM:SS`) into total seconds using a regex capture group extraction.
+    - **`ruta_entrada`** and **`ruta_salida`**: URL path extracted from `direccion_url_entrada` and `direccion_url_salida` via `extract_url_path()`.
+    - **`ruta_flujo`** (`String`): concatenates `ruta_entrada` and `ruta_salida` as `"entry_path -> exit_path"`. This is the column used by `obtener_flujos_frecuentes()` to identify repeated navigation patterns.
+    - **`llego_a_pricing`** (`Boolean`): `True` if either the entry or exit URL contains the string `"pricing"` (case-insensitive). Used by `analizar_patrones_conversion()` and surfaced throughout other tools as a conversion signal.
+
+    The DataFrame is sorted by `fecha_hora` ascending (nulls last) before export.
+  </Step>
+</Steps>
+
+## Output files
+
+```python
+RECORDINGS_OUTPUT = PROCESSED_DIR / "recordings_clean.parquet"
+METRICS_OUTPUT    = PROCESSED_DIR / "metrics_clean.parquet"
+```
+
+Both files are written to `data/processed/`. They are derived artifacts — safe to delete and regenerate at any time.
+
+## Performance design
+
+**Polars lazy/collect** — All analytical queries build a `LazyFrame` plan before executing. Polars optimizes predicate pushdown and projection before touching data, giving **10–50x speedup** over equivalent Pandas operations on the same join-and-aggregate patterns.
+
+**`lru_cache(maxsize=1)`** — Each loader function reads the Parquet file exactly once per Streamlit process:
+
+```python
+@lru_cache(maxsize=1)
+def load_recordings() -> pl.DataFrame:
+    _ensure_parquet_exists(RECORDINGS_OUTPUT)
+    return pl.read_parquet(RECORDINGS_OUTPUT)
+
+@lru_cache(maxsize=1)
+def load_metrics() -> pl.DataFrame:
+    _ensure_parquet_exists(METRICS_OUTPUT)
+    return pl.read_parquet(METRICS_OUTPUT)
+```
+
+Subsequent calls within the same process return the cached in-memory DataFrame without any disk I/O.
+
+<Warning>
+  `lru_cache` caches at the process level. If you regenerate the Parquet files while the Streamlit app is running, the app will keep serving the old cached data until you restart it. `run_pipeline()` calls `clear_caches()` automatically, but that only clears the cache of the pipeline process — not the running Streamlit process.
+</Warning>
+
+## How to regenerate the pipeline
+
+```bash
+python src/data_engine.py
+```
+
+When the `__main__` block runs, it calls `run_pipeline()` and prints:
+
+```
+Recordings procesado: X,XXX filas -> data/processed/recordings_clean.parquet
+Metrics procesado: X,XXX filas -> data/processed/metrics_clean.parquet
+```
+
+```python
+if __name__ == "__main__":
+    recordings_df, metrics_df = run_pipeline()
+    print(f"Recordings procesado: {recordings_df.height:,} filas -> {RECORDINGS_OUTPUT}")
+    print(f"Metrics procesado: {metrics_df.height:,} filas -> {METRICS_OUTPUT}")
+```
+
+`run_pipeline()` returns both clean DataFrames as a tuple, so it can also be called programmatically:
+
+```python
+from src.data_engine import run_pipeline
+
+recordings_clean, metrics_clean = run_pipeline()
+```
+
+## When to regenerate
+
+Regenerate the Parquet files in any of these situations:
+
+- A raw CSV in `data/raw/` has been updated or replaced.
+- Columns were renamed or new columns were added to `1_Data_Recordings.csv` or `2_Data_Metrics.csv`.
+- The `clean_recordings()` or `clean_metrics()` transformation logic changed (new feature engineering, different type casts, updated URL normalization).
+- The Parquet files in `data/processed/` were deleted or are missing.
+
+<Tip>
+  The Parquet files in `data/processed/` are excluded from version control. After cloning the repository, running `python src/data_engine.py` is required before starting the app.
+</Tip>

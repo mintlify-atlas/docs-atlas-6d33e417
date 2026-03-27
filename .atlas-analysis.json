@@ -1,0 +1,84 @@
+{
+  "projectType": "saas",
+  "projectName": "Matilda — Data Hub",
+  "projectDescription": "A conversational analytics assistant powered by Google Gemini that answers business questions about web behavior data in natural language, delivering structured insights with quantitative findings and executive recommendations.",
+  "theme": "luma",
+  "primaryColor": "#040404",
+  "lightColor": "#7c7c7c",
+  "darkColor": "#c3c3c3",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "configuration"
+            ]
+          },
+          {
+            "group": "How It Works",
+            "pages": [
+              "architecture",
+              "data-pipeline",
+              "response-format"
+            ]
+          },
+          {
+            "group": "Analytics Tools",
+            "pages": [
+              "tools/overview",
+              "tools/traffic-and-pages",
+              "tools/abandonment-and-conversion",
+              "tools/engagement-and-frustration"
+            ]
+          },
+          {
+            "group": "User Guide",
+            "pages": [
+              "user-guide/roles",
+              "user-guide/asking-questions",
+              "user-guide/reading-charts"
+            ]
+          },
+          {
+            "group": "Developer Guide",
+            "pages": [
+              "developer/adding-tools",
+              "developer/adding-data-sources",
+              "developer/customizing-agent",
+              "developer/troubleshooting"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Conversational analytics in natural language using Google Gemini with automatic function calling",
+    "8 built-in analytical tools for web behavior data (sessions, pages, engagement, conversion)",
+    "Copilot response format: quantitative finding + executive interpretation + actionable recommendation",
+    "Automatic chart rendering from tool call results",
+    "Role-based quick questions for Marketing, Sales, and Management personas",
+    "Model fallback chain (gemini-2.5-flash → gemini-2.5-pro) for reliability",
+    "High-performance ETL pipeline with Polars converting raw CSV to optimized Parquet",
+    "Strict separation of concerns: UI (app.py), agent (agent.py), data engine (data_engine.py)"
+  ],
+  "publicApiSurface": [
+    "consultar_matilda(prompt_usuario, model_name, devolver_contexto) -> str | dict",
+    "obtener_configuracion_modelo(model_name) -> dict",
+    "obtener_paginas_top(limite) -> JsonDict",
+    "calcular_tasas_abandono() -> JsonDict",
+    "analizar_patrones_conversion() -> JsonDict",
+    "obtener_flujos_frecuentes() -> JsonDict",
+    "obtener_interaccion_promedio() -> JsonDict",
+    "obtener_insight_frustracion() -> JsonDict",
+    "obtener_insight_calidad_trafico() -> JsonDict",
+    "obtener_insight_anatomia_abandono() -> JsonDict",
+    "run_pipeline() -> tuple[pl.DataFrame, pl.DataFrame]",
+    "ANALYTIC_TOOLS: list[Callable[..., JsonDict]]"
+  ]
+}

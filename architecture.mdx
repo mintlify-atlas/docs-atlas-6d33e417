@@ -1,0 +1,127 @@
+---
+title: 'Architecture'
+description: 'Three-layer system design of the Matilda Data Hub: how the UI, agent, and data engine fit together.'
+---
+
+Matilda is built as three clearly separated layers. Each layer has one responsibility and does not reach into another layer's domain. No UI code touches Polars directly; no data code knows about Streamlit.
+
+```
+app.py          → UI, chat history, role selector, chart rendering
+agent.py        → Gemini client lifecycle, system prompt, model fallback
+data_engine.py  → ETL pipeline, 8 analytical tools, Parquet caching
+```
+
+## Query flow
+
+<Steps>
+  <Step title="User submits a question">
+    The user types a question in the chat input or clicks a quick-question button in the sidebar. `app.py` calls `process_prompt()`, which appends the message to `st.session_state.messages`.
+  </Step>
+  <Step title="app.py calls consultar_matilda()">
+    `process_prompt` calls `consultar_matilda(prompt, devolver_contexto=True)` from `agent.py`. This is the only call the UI layer makes into the agent layer.
+  </Step>
+  <Step title="Gemini receives the prompt and registered tools">
+    Inside `consultar_matilda`, the agent builds a `GenerateContentConfig` that includes `SYSTEM_PROMPT` and `TRACKED_ANALYTIC_TOOLS` — the 8 analytical functions wrapped with `_track_tool_call`. Gemini sees their signatures and docstrings as its tool registry.
+  </Step>
+  <Step title="Gemini invokes tools via automatic function calling">
+    Gemini autonomously decides which tools to call and in what order. The `automaticFunctionCalling` config is set to `disable=False`, so the SDK handles the tool invocation loop without manual routing.
+  </Step>
+  <Step title="Tool results are logged in _TOOL_CALL_LOG">
+    Each call to a tracked tool appends a `ToolCallRecord` — `{"tool_name", "arguments", "result"}` — to the module-level `_TOOL_CALL_LOG` list. After Gemini finishes, `_get_tool_call_log()` returns a deep copy of that log.
+  </Step>
+  <Step title="Gemini returns a Copilot-formatted response">
+    Gemini synthesizes the tool results into a Markdown response structured as `📊 El Dato` followed by `💡 Interpretación`. This format is enforced by the system prompt.
+  </Step>
+  <Step title="app.py renders the chart and response card">
+    `consultar_matilda` returns a dict with `answer_markdown`, `model_name`, and `tool_calls`. `app.py` calls `render_chart(tool_calls)` to build a bar chart from the last tool call, then `render_assistant_message` to display the parsed response card.
+  </Step>
+</Steps>
+
+## Layer responsibilities
+
+<CardGroup cols={1}>
+  <Card title="app.py — UI and orchestration" icon="layout-dashboard">
+    The sole Streamlit entrypoint. Owns the entire user-facing surface:
+
+    - **Chat history**: persisted in `st.session_state.messages` across re-renders
+    - **Role selector**: `ROLE_QUICK_QUESTIONS` dict maps `Marketing`, `Ventas`, and `Management` to curated quick questions shown in the sidebar
+    - **Response parsing**: `parse_copilot_output()` uses a regex to split `📊 El Dato` from `💡 Interpretación`
+    - **Chart rendering**: `build_chart_payload()` maps the last tool call to a Pandas DataFrame; `render_chart()` calls `st.bar_chart()`
+    - **Pending prompt management**: `consume_pending_prompt()` injects sidebar quick-questions into the chat as if the user typed them
+
+    Does not import Polars. Does not construct Gemini requests.
+  </Card>
+
+  <Card title="agent.py — Gemini client lifecycle" icon="cpu">
+    Owns all communication with the Gemini API:
+
+    - **`SYSTEM_PROMPT`**: the constant that defines Matilda's tone, output format, and rules. Changing behavior means changing this constant.
+    - **Model fallback chain**: `_candidate_models()` builds a deduplicated list starting from the preferred model, then `FALLBACK_MODEL_NAMES = ("gemini-2.5-flash", "gemini-2.5-pro")`. If Gemini returns an empty response or raises an exception, `consultar_matilda` retries with the next candidate automatically.
+    - **Tool call tracking**: `_track_tool_call()` wraps each function via `functools.wraps`, preserving the original `__signature__` so the Gemini SDK can introspect parameter types correctly.
+    - **`TRACKED_ANALYTIC_TOOLS`**: the list `agent.py` registers with Gemini — it is `ANALYTIC_TOOLS` from `data_engine.py` with every function wrapped by `_track_tool_call`.
+
+    Does not import Streamlit. Does not write parquet files.
+  </Card>
+
+  <Card title="data_engine.py — ETL pipeline and analytical tools" icon="database">
+    Owns all data logic:
+
+    - **ETL pipeline**: `run_pipeline()` reads two raw CSVs, applies `clean_recordings()` and `clean_metrics()`, and writes `recordings_clean.parquet` and `metrics_clean.parquet` to `data/processed/`.
+    - **Parquet loading with `lru_cache`**: `load_recordings()` and `load_metrics()` are decorated with `@lru_cache(maxsize=1)`, so each file is read from disk exactly once per Streamlit process.
+    - **8 analytical tools**: functions that Gemini can invoke to answer business questions. Each returns a typed `JsonDict`.
+    - **`ANALYTIC_TOOLS` list**: the single registration point. Only functions in this list are visible to Gemini.
+
+    Does not import Streamlit or the Gemini SDK.
+  </Card>
+</CardGroup>
+
+## Data flow diagram
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                        app.py                           │
+│  st.session_state.messages  │  render_chart()           │
+│  parse_copilot_output()      │  render_assistant_message │
+└───────────────┬─────────────────────────────────────────┘
+                │ consultar_matilda(prompt, devolver_contexto=True)
+                ▼
+┌─────────────────────────────────────────────────────────┐
+│                       agent.py                          │
+│  SYSTEM_PROMPT  │  _candidate_models()                  │
+│  TRACKED_ANALYTIC_TOOLS  │  _TOOL_CALL_LOG              │
+└───────────────┬─────────────────────────────────────────┘
+                │ automatic function calling
+                ▼
+┌─────────────────────────────────────────────────────────┐
+│                    data_engine.py                       │
+│  load_recordings()  │  load_metrics()  (lru_cache)      │
+│  ANALYTIC_TOOLS (8 functions)                           │
+└───────────────┬─────────────────────────────────────────┘
+                │ pl.read_parquet()
+                ▼
+┌─────────────────────────────────────────────────────────┐
+│                    data/processed/                      │
+│  recordings_clean.parquet  │  metrics_clean.parquet     │
+└─────────────────────────────────────────────────────────┘
+```
+
+## The ANALYTIC_TOOLS list
+
+`ANALYTIC_TOOLS` is the contract between `data_engine.py` and `agent.py`. It is defined at the bottom of `data_engine.py`:
+
+```python
+ANALYTIC_TOOLS: list[Callable[..., JsonDict]] = [
+    obtener_paginas_top,
+    calcular_tasas_abandono,
+    analizar_patrones_conversion,
+    obtener_flujos_frecuentes,
+    obtener_interaccion_promedio,
+    obtener_insight_frustracion,
+    obtener_insight_calidad_trafico,
+    obtener_insight_anatomia_abandono,
+]
+```
+
+`agent.py` imports this list and wraps every function with `_track_tool_call` to produce `TRACKED_ANALYTIC_TOOLS`. That wrapped list is passed to `GenerateContentConfig` as the `tools` argument. Gemini uses each function's docstring and type-annotated signature to decide when to call it.
+
+**Adding a new tool** requires only two changes: write the function in `data_engine.py` and append it to `ANALYTIC_TOOLS`. No changes to `agent.py` are needed.

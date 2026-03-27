@@ -1,0 +1,68 @@
+---
+title: "Analytics tools overview"
+description: "The 8 built-in analytical tools that power Matilda's conversational analytics. Gemini automatically selects and invokes the right tools based on your question."
+---
+
+Matilda's analytical tools are Python functions registered in the `ANALYTIC_TOOLS` list in `data_engine.py`. When you ask a question, Google Gemini reads each tool's docstring and type signatures and automatically decides which tool (or combination of tools) to invoke — no routing logic required.
+
+## How tool selection works
+
+Every tool in `ANALYTIC_TOOLS` is passed to the Gemini client as a callable via `types.GenerateContentConfig`. Gemini uses **automatic function calling** (`automaticFunctionCalling=types.AutomaticFunctionCallingConfig(disable=False)`): it reads the docstring, parameter names, and type hints of each function to understand when to invoke it.
+
+The system prompt instructs Gemini to always use tools when a question requires data, comparisons, rankings, or quantitative patterns — rather than responding from general knowledge.
+
+```python src/data_engine.py
+ANALYTIC_TOOLS: list[Callable[..., JsonDict]] = [
+    obtener_paginas_top,
+    calcular_tasas_abandono,
+    analizar_patrones_conversion,
+    obtener_flujos_frecuentes,
+    obtener_interaccion_promedio,
+    obtener_insight_frustracion,
+    obtener_insight_calidad_trafico,
+    obtener_insight_anatomia_abandono,
+]
+```
+
+## Tool design rules
+
+Every tool in the registry follows the same contract:
+
+- **Loads from Parquet** via `load_recordings()` or `load_metrics()` — both use `@lru_cache(maxsize=1)` so data is read once per process
+- **Filters by minimum volume** before returning results to avoid statistical noise (typically 20–25 minimum sessions)
+- **Returns a `JsonDict`** (`dict[str, Any]`) with a `"metrica"` key and structured result lists
+- **Uses `_to_records()`** to convert Polars DataFrames to JSON-serializable dicts with numbers rounded to 2 decimal places
+
+## Tools by category
+
+<CardGroup cols={2}>
+  <Card title="Traffic and pages" icon="chart-bar" href="/tools/traffic-and-pages">
+    Rank pages by views and interactions. Combines metrics + recordings for a complete picture.
+  </Card>
+  <Card title="Abandonment and conversion" icon="arrow-right-from-bracket" href="/tools/abandonment-and-conversion">
+    Identify drop-off points and track which pages and flows lead users to pricing.
+  </Card>
+  <Card title="Engagement and frustration" icon="hand-pointer" href="/tools/engagement-and-frustration">
+    Measure clicks, scroll depth, time on page, and frustration signals by device and traffic channel.
+  </Card>
+  <Card title="Quick reference" icon="table" href="/tools/overview#quick-reference">
+    All 8 tools, their data sources, and example questions.
+  </Card>
+</CardGroup>
+
+## Quick reference
+
+| Tool | Data source | What it answers |
+|------|-------------|-----------------|
+| `obtener_paginas_top` | metrics + recordings | Which pages get the most views and engagement? |
+| `calcular_tasas_abandono` | recordings | Which pages have the highest quick-abandonment rate? |
+| `analizar_patrones_conversion` | recordings | Which entry points and devices reach pricing? |
+| `obtener_flujos_frecuentes` | recordings | What are the most repeated navigation sequences? |
+| `obtener_interaccion_promedio` | recordings + metrics | What is the average clicks, scroll, and time per page? |
+| `obtener_insight_frustracion` | recordings + metrics | Where do users show frustration, and on which devices? |
+| `obtener_insight_calidad_trafico` | recordings | Which traffic channels deliver the highest-quality sessions? |
+| `obtener_insight_anatomia_abandono` | recordings | Under which OS and time conditions does abandonment peak? |
+
+<Note>
+  Each tool call is logged in `_TOOL_CALL_LOG` by the agent layer. The UI uses this log to determine which chart to render alongside the response.
+</Note>
